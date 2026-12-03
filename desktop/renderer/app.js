@@ -6,11 +6,11 @@ import { setTitle, setToolbar, setInspector, togglePanel, restorePanels, setPage
 import { openSheet, isOpen as sheetOpen } from './sheets.js';
 import { replayClass } from './motion.js';
 import { welcomeAtLaunch, showWelcome } from './welcome.js';
-import { $, db, esc, fmtDate, handLabel, basename, toast, showAllPref } from './util.js';
+import { $, db, esc, fmtDate, handLabel, basename, toast, syncOverlayMenu } from './util.js';
 
 document.body.dataset.platform = window.bullpen.platform;
 restorePanels();
-window.bullpen.menuState('show-all', showAllPref());
+syncOverlayMenu();
 
 const LAST = 'bullpen.lastAthlete';
 const remember = id => { try{ localStorage.setItem(LAST, id); }catch{} };
@@ -130,15 +130,16 @@ const menu = {
 };
 // What a menu action needs when the page can't do it, so the item never silently does nothing.
 const NEEDS = {'new-session': 'Select an athlete first'};
+const OVERLAY_ACTIONS = new Set(['overlay-all', 'overlay-timeline', 'overlay-single', 'color-command']);
 // Menu actions wait while a sheet is open (the sheet owns input until it closes).
 window.bullpen.onMenu(action => {
   if(sheetOpen()){
-    if(action === 'show-all') window.bullpen.menuState('show-all', showAllPref()); // undo the native checkbox flip
+    if(OVERLAY_ACTIONS.has(action)) syncOverlayMenu(); // undo the native radio/checkbox flip
     return;
   }
   if(menu[action]){ menu[action](); return; }
   if(active.onMenu?.(action)) return;
-  if(action === 'show-all') window.bullpen.menuState('show-all', showAllPref());
+  if(OVERLAY_ACTIONS.has(action)) syncOverlayMenu();
   toast(NEEDS[action] || 'Open a session first');
 });
 $('#tglSidebar').onclick = () => togglePanel('sidebar');

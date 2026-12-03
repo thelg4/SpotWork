@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PCOL, pitchInk } from '../renderer/colors.js';
+import { PCOL, pitchInk, commandColor, commandInk } from '../renderer/colors.js';
 import { TCOL } from '../renderer/scoring.js';
-import { AVATAR_COLORS, HUD, MIN_CLIP, initials, avatarColor, toolState, clipFor, nextSelection, welcomeDue } from '../renderer/ui-logic.js';
+import { AVATAR_COLORS, HUD, MIN_CLIP, initials, avatarColor, toolState, clipFor, nextSelection, welcomeDue, overlayPitches, OVERLAYS, nextOverlay } from '../renderer/ui-logic.js';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
 const pt = t => ({x: 0, y: 0, t});
@@ -150,4 +150,53 @@ test('the welcome shows the first time a version runs, then only when asked for 
   assert.equal(welcomeDue({seen: '0.2.1'}, '0.2.1'), false);
   assert.equal(welcomeDue({seen: '0.2.1', always: true}, '0.2.1'), true);
   assert.equal(welcomeDue({seen: '0.2.1', always: false}, '0.2.1'), false);
+});
+
+// Overlay modes: All draws every pitch, Timeline only those caught by the playhead, Single just one.
+const P = (id, t) => ({id, loc: {x: 0, y: 0, t}});
+const L = [P(1, 2), P(2, 5), P(3, 9)];
+const ids = o => ({faint: o.faint.map(p => p.id).sort(), bright: o.bright?.id ?? null});
+
+test('All draws every pitch faint and the selected one bright, wherever the playhead is', () => {
+  assert.deepEqual(ids(overlayPitches(L, {mode: 'all', t: 0, selectedId: 2})), {faint: [1, 3], bright: 2});
+  assert.deepEqual(ids(overlayPitches(L, {mode: 'all', t: 0, selectedId: null})), {faint: [1, 2, 3], bright: null});
+});
+
+test('Timeline builds up: only pitches caught by the playhead, the latest one bright', () => {
+  assert.deepEqual(ids(overlayPitches(L, {mode: 'timeline', t: 1, selectedId: null})), {faint: [], bright: null});
+  assert.deepEqual(ids(overlayPitches(L, {mode: 'timeline', t: 2, selectedId: null})), {faint: [], bright: 1});
+  assert.deepEqual(ids(overlayPitches(L, {mode: 'timeline', t: 6, selectedId: null})), {faint: [1], bright: 2});
+  assert.deepEqual(ids(overlayPitches(L, {mode: 'timeline', t: 99, selectedId: null})), {faint: [1, 2], bright: 3});
+});
+
+test('Timeline keeps the selected pitch bright', () => {
+  assert.deepEqual(ids(overlayPitches(L, {mode: 'timeline', t: 99, selectedId: 1})), {faint: [2, 3], bright: 1});
+});
+
+test('Single shows the selected pitch, else the latest caught one, and nothing else', () => {
+  assert.deepEqual(ids(overlayPitches(L, {mode: 'single', t: 6, selectedId: 3})), {faint: [], bright: 3});
+  assert.deepEqual(ids(overlayPitches(L, {mode: 'single', t: 6, selectedId: null})), {faint: [], bright: 2});
+  assert.deepEqual(ids(overlayPitches(L, {mode: 'single', t: 1, selectedId: null})), {faint: [], bright: null});
+});
+
+test('Timeline counts a pitch caught on the playhead frame even when its stored time rounds up', () => {
+  assert.equal(overlayPitches([P(1, 2.0004)], {mode: 'timeline', t: 2, selectedId: null}).bright?.id, 1);
+});
+
+test('the overlay modes cycle All, Timeline, Single', () => {
+  assert.deepEqual(OVERLAYS, ['all', 'timeline', 'single']);
+  assert.equal(nextOverlay('all'), 'timeline');
+  assert.equal(nextOverlay('timeline'), 'single');
+  assert.equal(nextOverlay('single'), 'all');
+  assert.equal(nextOverlay('bogus'), 'all');
+});
+
+test('command colors follow the score tones: green 70+, orange 50-69, red under 50', () => {
+  assert.equal(commandColor(70), '#30d158');
+  assert.equal(commandColor(100), '#30d158');
+  assert.equal(commandColor(69), '#ff9f0a');
+  assert.equal(commandColor(50), '#ff9f0a');
+  assert.equal(commandColor(49), '#ff453a');
+  assert.equal(commandColor(0), '#ff453a');
+  for(const s of [0, 60, 90]) assert.match(commandInk(s), /^#(000|fff)$/);
 });

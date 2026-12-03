@@ -51,3 +51,18 @@ export function nextSelection(ids, removedId){
 
 // Whether the welcome sheet opens at launch: the first time this version runs, or every launch if asked for.
 export const welcomeDue = ({seen, always} = {}, version) => !!always || seen !== version;
+
+// Which pitches the video overlay draws. `faint` are drawn dim, `bright` (one pitch or null) at full strength.
+// All: every pitch, the selected one bright. Timeline: only pitches caught by the playhead `t`, so the marks
+// build up as the video plays; the selected pitch, else the latest catch, is bright. Single: just that one pitch.
+export const OVERLAYS = ['all', 'timeline', 'single'];
+export const nextOverlay = m => OVERLAYS[(OVERLAYS.indexOf(m) + 1) % OVERLAYS.length];
+const CAUGHT_EPS = 0.001; // stored times round to 1 ms; a catch on the playhead's frame counts as caught
+export function overlayPitches(list, {mode, t, selectedId}){
+  const sel = list.find(p => p.id === selectedId) || null;
+  if(mode !== 'timeline' && mode !== 'single') return {faint: list.filter(p => p !== sel), bright: sel};
+  const caught = list.filter(p => p.loc.t <= t + CAUGHT_EPS);
+  const latest = caught.reduce((a, p) => !a || p.loc.t >= a.loc.t ? p : a, null);
+  const bright = sel || latest;
+  return {faint: mode === 'single' ? [] : caught.filter(p => p !== bright), bright};
+}

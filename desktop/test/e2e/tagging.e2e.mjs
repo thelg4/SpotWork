@@ -261,17 +261,38 @@ try {
   assert.deepEqual([r[0][0], r[0][1], r[0][4], r[0][5]], ['14', 'FB', 'A 2.0"', 'U 1.0"'], `retried row ${r[0].join(' | ')}`);
   assert.deepEqual(errors, [], 'no unhandled rejection from the failed save');
 
-  // Show All Pitches: the menu checkbox follows the renderer, and the choice is kept for the next session.
-  const showAllItem = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('show-all').checked);
-  assert.equal(await showAllItem(), true);
-  await menu('show-all');
-  await page.waitForFunction(() => localStorage.getItem('bullpen.showAll') === '0');
+  // Pitch overlay (All / Timeline / Single) and Color by Command: the menu items and the buttons follow the
+  // renderer, and the choices are kept for the next session.
+  const checked = id => app.evaluate(({ Menu }, id) => Menu.getApplicationMenu().getMenuItemById(id).checked, id);
+  const pressed = sel => page.$eval(sel, e => e.getAttribute('aria-pressed'));
+  assert.equal(await checked('overlay-all'), true);
+  assert.equal(await pressed('#overlayToggle [data-o="all"]'), 'true');
+  await menu('overlay-timeline');
+  await page.waitForFunction(() => localStorage.getItem('bullpen.overlay') === 'timeline');
   await page.waitForTimeout(100);
-  assert.equal(await showAllItem(), false);
-  await menu('show-all');
-  await page.waitForFunction(() => localStorage.getItem('bullpen.showAll') === '1');
+  assert.equal(await checked('overlay-timeline'), true);
+  assert.equal(await checked('overlay-all'), false);
+  assert.equal(await pressed('#overlayToggle [data-o="timeline"]'), 'true');
+  await page.click('#overlayToggle [data-o="single"]');
+  await page.waitForFunction(() => localStorage.getItem('bullpen.overlay') === 'single');
   await page.waitForTimeout(100);
-  assert.equal(await showAllItem(), true);
+  assert.equal(await checked('overlay-single'), true);
+  await page.keyboard.press('v'); // V cycles back to All
+  await page.waitForFunction(() => localStorage.getItem('bullpen.overlay') === 'all');
+  await page.waitForTimeout(100);
+  assert.equal(await checked('overlay-all'), true);
+  assert.equal(await checked('color-command'), false);
+  await menu('color-command');
+  await page.waitForFunction(() => localStorage.getItem('bullpen.colorBy') === 'command');
+  await page.waitForTimeout(100);
+  assert.equal(await checked('color-command'), true);
+  assert.equal(await pressed('#colorToggle [data-c="command"]'), 'true');
+  const clipBg = await page.$eval('#timeline .clip', e => getComputedStyle(e).backgroundColor);
+  assert.ok(['rgb(48, 209, 88)', 'rgb(255, 159, 10)', 'rgb(255, 69, 58)'].includes(clipBg), `command color ${clipBg}`);
+  await page.click('#colorToggle [data-c="type"]');
+  await page.waitForFunction(() => localStorage.getItem('bullpen.colorBy') === 'type');
+  await page.waitForTimeout(100);
+  assert.equal(await checked('color-command'), false);
 
   // Selecting a pitch seeks to the middle of its catch frame, not the rounded stored time.
   const t14 = +asNode(`import {openDb} from './db.js'; const d = openDb(${JSON.stringify(DB)}); console.log(d.getSession(1).pitches.find(p=>p.n===14).loc.t); d.close();`).trim();

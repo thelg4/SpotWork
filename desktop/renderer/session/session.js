@@ -9,8 +9,8 @@ import { TNAME, clamp, fmt, scored } from '../scoring.js';
 import { setTitle, setToolbar, setInspector, togglePanel } from '../shell.js';
 import { openSheet } from '../sheets.js';
 import { replayClass, reducedMotion, settleCount } from '../motion.js';
-import { toolState } from '../ui-logic.js';
-import { $, $$, db, esc, fmtDate, handLabel, toast, mediaUrl, basename, showAllPref, showPathsPref, autoPref } from '../util.js';
+import { toolState, nextOverlay } from '../ui-logic.js';
+import { $, $$, db, esc, fmtDate, handLabel, toast, mediaUrl, basename, overlayPref, colorByPref, syncOverlayMenu, showPathsPref, autoPref } from '../util.js';
 import { createViewer } from './viewer.js';
 import { renderTimeline, renderList } from './timeline.js';
 import { renderPitchTab, renderSessionTab } from './inspector.js';
@@ -28,7 +28,7 @@ export async function sessionView(root, id, ctx){
   const settings = () => ({hand: A.throws, view: S.cameraView, hitR: S.hitRadius});
   let list = [];
   let draft = newDraft(), mode = S.zone ? 'target' : 'zone', source = 'glove', curType = 'FB';
-  let selectedId = null, editField = null, filter = 'ALL', hasVideo = false, showAll = showAllPref(), showPaths = showPathsPref(), tab = 'pitch', dead = false;
+  let selectedId = null, editField = null, filter = 'ALL', hasVideo = false, overlay = overlayPref(), colorBy = colorByPref(), showPaths = showPathsPref(), tab = 'pitch', dead = false;
   let tracer = null;
   // Auto: each click is a catch and the mitt detector proposes the target. `finding` counts catches waiting on it.
   let detector = {available: false}, autoOn = false, finding = 0;
@@ -62,7 +62,7 @@ export async function sessionView(root, id, ctx){
         <span class="time" id="time">0:00.00</span>
       </div>
       <div class="tl">
-        <div class="tlh"><div class="seg" id="viewToggle" role="group" aria-label="Pitch view"><button type="button" data-v="timeline">Timeline</button><button type="button" data-v="list">List</button></div><span class="hint" id="tlHint"></span><button type="button" class="btn sm" id="analyze" title="Find every pitch: target, catch and ball path (⇧⌘A)">Analyze Session</button></div>
+        <div class="tlh"><div class="seg" id="viewToggle" role="group" aria-label="Pitch view"><button type="button" data-v="timeline">Timeline</button><button type="button" data-v="list">List</button></div><div class="seg" id="overlayToggle" role="group" aria-label="Pitches on the video" title="Which pitches the video shows (V)"><button type="button" data-o="all">All</button><button type="button" data-o="timeline">Timeline</button><button type="button" data-o="single">Single</button></div><div class="seg" id="colorToggle" role="group" aria-label="Color pitches by"><button type="button" data-c="type" title="Color by pitch type">Type</button><button type="button" data-c="command" title="Color by command: green on target, orange close, red a bad miss">Command</button></div><span class="hint" id="tlHint"></span><button type="button" class="btn sm" id="analyze" title="Find every pitch: target, catch and ball path (⇧⌘A)">Analyze Session</button></div>
         <div id="timeline"></div>
         <div class="tbl" id="log" hidden></div>
       </div>
@@ -96,7 +96,7 @@ export async function sessionView(root, id, ctx){
   const vid = q('#vid'), cvFull = q('#cvFull'), cvCrop = q('#cvCrop'), stages = q('#stages');
   const viewer = createViewer({fullCanvas: cvFull, cropCanvas: cvCrop, video: vid,
     getSession: () => S, getList: () => list, getDraft: () => ({...draft, type: curType}), getSelectedId: () => selectedId,
-    getDragZone: () => dragZone, getHasVideo: () => hasVideo, getShowAll: () => showAll, getShowPaths: () => showPaths,
+    getDragZone: () => dragZone, getHasVideo: () => hasVideo, getOverlay: () => overlay, getColorBy: () => colorBy, getShowPaths: () => showPaths,
     onCropSave: crop => patchSession({crop})});
   const drawStages = () => viewer.draw(), setCrop = (c, persist) => viewer.setCrop(c, persist), frameCatcher = () => viewer.frameCatcher();
 
@@ -460,6 +460,16 @@ export async function sessionView(root, id, ctx){
     q('#timeline').hidden = v !== 'timeline'; q('#log').hidden = v !== 'list';
     qq('#viewToggle [data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v));
   }
+  // What the video shows (All / Timeline / Single) and how pitches are colored (Type / Command); both are kept.
+  function renderOverlayControls(){
+    qq('#overlayToggle [data-o]').forEach(b => b.setAttribute('aria-pressed', b.dataset.o === overlay));
+    qq('#colorToggle [data-c]').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === colorBy));
+  }
+  function setOverlay(o){ overlay = overlayPref(o); syncOverlayMenu(); renderOverlayControls(); drawStages(); }
+  function setColorBy(c){ colorBy = colorByPref(c); syncOverlayMenu(); renderOverlayControls(); renderTL(); drawStages(); }
+  q('#overlayToggle').onclick = e => { const b = e.target.closest('[data-o]'); if(b) setOverlay(b.dataset.o); };
+  q('#colorToggle').onclick = e => { const b = e.target.closest('[data-c]'); if(b) setColorBy(b.dataset.c); };
+  renderOverlayControls();
   q('#viewToggle').onclick = e => { const b = e.target.closest('[data-v]'); if(b) setView(b.dataset.v); };
   // Clicking a clip or a row selects that pitch (clicking it again deselects) and seeks to its catch frame, or to
   // its target frame while the model's target is waiting for review, so the proposal is seen on the mitt.
@@ -471,7 +481,7 @@ export async function sessionView(root, id, ctx){
   }
   function renderTL(){
     q('#tlHint').textContent = `${list.length} pitch${list.length === 1 ? '' : 'es'} · drag to scrub · click a pitch to jump`;
-    tl = renderTimeline(q('#timeline'), list, vid.duration, {selectedId, onSelect: selectPitch,
+    tl = renderTimeline(q('#timeline'), list, vid.duration, {selectedId, colorBy, onSelect: selectPitch,
       onScrub: t => { if(hasVideo){ vid.pause(); vid.currentTime = t; } }});
     tl.setPlayhead(vid.currentTime || 0);
     renderList(q('#log'), list, {selectedId, onSelect: selectPitch});
@@ -513,7 +523,10 @@ export async function sessionView(root, id, ctx){
     'relink-video': relink,
     'undo-mark': undoMark,
     'delete-pitch': deletePitch,
-    'show-all': () => { showAll = showAllPref(!showAll); window.bullpen.menuState('show-all', showAll); drawStages(); },
+    'overlay-all': () => setOverlay('all'),
+    'overlay-timeline': () => setOverlay('timeline'),
+    'overlay-single': () => setOverlay('single'),
+    'color-command': () => setColorBy(colorBy === 'command' ? 'type' : 'command'),
     'show-paths': () => { showPaths = showPathsPref(!showPaths); window.bullpen.menuState('show-paths', showPaths); drawStages(); },
     'frame-catcher': () => frameCatcher(),
     'redraw-zone': redrawZone,
@@ -534,6 +547,7 @@ export async function sessionView(root, id, ctx){
     else if(k === 'enter' && selectedId && !e.target.closest('button')){ e.preventDefault(); confirmTarget(); }
     else if(k === 'z') redrawZone();
     else if(k === 'c') frameCatcher();
+    else if(k === 'v') setOverlay(nextOverlay(overlay));
     else if(k === 'backspace'){ e.preventDefault(); undoMark(); }
     else if(k === 'escape'){ selectedId = null; editField = null; renderAll(); }
   }
@@ -563,6 +577,6 @@ export async function sessionView(root, id, ctx){
     const crop = viewer.flush(); if(crop && hasVideo) db('updateSession', S.id, {crop});
     vid.pause(); vid.removeAttribute('src'); vid.load();
   }
-  window.bullpen.menuState('show-all', showAll); window.bullpen.menuState('show-paths', showPaths);
+  syncOverlayMenu(); window.bullpen.menuState('show-paths', showPaths);
   return {cleanup, onMenu: a => { if(!MENU[a]) return false; MENU[a](); return true; }};
 }

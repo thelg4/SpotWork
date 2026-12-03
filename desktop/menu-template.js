@@ -33,7 +33,11 @@ export function menuTemplate(send){
       { role: 'togglefullscreen' },
     ] },
     { label: 'Session', submenu: [
-      { id: 'show-all', label: 'Show All Pitches', type: 'checkbox', checked: true, click: () => send('show-all') },
+      { id: 'overlay-all', label: 'All Pitches', type: 'radio', checked: true, click: () => send('overlay-all') },
+      { id: 'overlay-timeline', label: 'Timeline', type: 'radio', checked: false, click: () => send('overlay-timeline') },
+      { id: 'overlay-single', label: 'Single Pitch', type: 'radio', checked: false, click: () => send('overlay-single') },
+      { id: 'color-command', label: 'Color by Command', type: 'checkbox', checked: false, click: () => send('color-command') },
+      { type: 'separator' },
       { id: 'show-paths', label: 'Show Ball Paths', type: 'checkbox', checked: true, click: () => send('show-paths') },
       item('Frame Catcher  C', 'frame-catcher'),
       item('Redraw Zone  Z', 'redraw-zone'),

@@ -1,26 +1,28 @@
-// Pitch timeline (one clip per pitch on a 34px lane with a playhead) and the pitch list (the log table).
+// Pitch timeline (one clip per pitch on a 34px lane with a playhead; colored by pitch type, or by command
+// with the type written on the clip) and the pitch list (the log table).
 // Both render into an element the caller owns and replace its contents; handlers are assigned as
 // properties so a re-render never stacks listeners, and they go away with the element.
 import { fmt, tone } from '../scoring.js';
-import { PCOL, pitchInk } from '../colors.js';
+import { PCOL, pitchInk, commandColor, commandInk } from '../colors.js';
 import { clipFor } from '../ui-logic.js';
 
 const maxRendered = new WeakMap();   // lane element -> highest pitch id drawn so far
 
-export function renderTimeline(el, list, duration, {selectedId, onSelect, onScrub}){
+export function renderTimeline(el, list, duration, {selectedId, colorBy = 'type', onSelect, onScrub}){
   const ok = Number.isFinite(duration) && duration > 0;
   const prev = maxRendered.get(el);
   let clips = '';
   if(ok){
     // Only clips newer than anything drawn before spring in; the first draw of a session is the baseline.
     clips = list.map(p => {
-      const c = clipFor(p, duration), col = PCOL[p.type] || '#888';
+      const c = clipFor(p, duration), byCmd = colorBy === 'command';
+      const col = byCmd ? commandColor(p.m.score) : PCOL[p.type] || '#888', ink = byCmd ? commandInk(p.m.score) : pitchInk(p.type);
       const fresh = prev !== undefined && p.id > prev;
       // A marker is centered on the catch by its CSS (fixed width, translateX(-50%), clamped inside the lane).
       const pos = c.marker ? `left:clamp(12px,${(p.loc.t / duration) * 100}%,calc(100% - 12px));` : `left:${c.left * 100}%;width:${c.width * 100}%;`;
       const review = p.auto?.state === 'proposed';
       return `<div class="clip${fresh ? ' in' : ''}${p.id === selectedId ? ' sel' : ''}${c.marker ? ' marker' : ''}${review ? ' review' : ''}" data-id="${p.id}" role="button" tabindex="-1" title="#${p.n} ${p.type} · ${p.m.score}${review ? ' · model target to review' : ''}"
-        style="${pos}background:${col};color:${pitchInk(p.type)}">#${p.n}<small>${p.m.score}</small></div>`;
+        style="${pos}background:${col};color:${ink}">#${p.n}<small>${byCmd && !c.marker ? `${p.type} ` : ''}${p.m.score}</small></div>`;
     }).join('');
     maxRendered.set(el, Math.max(prev ?? -1, ...list.map(p => p.id)));
   }
