@@ -6,8 +6,8 @@
 // type, or by command (the score's tone) when `getColorBy()` is 'command'.
 // The mitt's traced path (from the target to the catch) is drawn the same way under it, as a dashed white line
 // with a ring on the mitt while it moves, so the two never read as one.
-// A pitch's traced ball path grows as its flight plays and stays up briefly after the catch; the bright
-// pitch's whole path is always shown.
+// A pitch's traced ball path grows as its flight plays and stays up briefly after the catch; only the
+// selected pitch's whole path stays up.
 import { clamp } from '../scoring.js';
 import { pathUpTo } from '../balltrack.js';
 import { PCOL, commandColor } from '../colors.js';
@@ -57,7 +57,7 @@ export function createViewer({fullCanvas: cvFull, cropCanvas: cvCrop, video: vid
     const {faint, bright} = shown();
     [...faint, ...(bright ? [bright] : [])].filter(p => p.loc).forEach(p => { c.fillStyle = colorOf(p); c.beginPath(); c.arc(f.ox + p.loc.x*f.s, f.oy + p.loc.y*f.s, 2.5, 0, 7); c.fill(); });
     c.strokeStyle = '#FFD24A'; c.lineWidth = 2; c.strokeRect(x, y, w, h);
-    c.save(); c.translate(f.ox, f.oy); c.scale(f.s, f.s); drawPaths(c, 1/f.s, bright); c.restore();
+    c.save(); c.translate(f.ox, f.oy); c.scale(f.s, f.s); drawPaths(c, 1/f.s); c.restore();
   }
   function drawCrop(){
     const c = cvCrop.getContext('2d'), dpr = devicePixelRatio || 1, r = cssSize(cvCrop), f = cropFit(), cr = cropRect();
@@ -73,22 +73,22 @@ export function createViewer({fullCanvas: cvFull, cropCanvas: cvCrop, video: vid
       c.fillStyle = 'rgba(255,255,255,.75)'; c.font = `${12*lw}px ui-monospace, monospace`; c.fillText('17" plate width', z.x, z.y-6*lw);
     }
     const {faint, bright} = shown(), draft = getDraft(), drafting = !getSelectedId() && (draft.glove || draft.manual || draft.loc);
-    drawMitts(c, lw, bright); drawPaths(c, lw, bright);
+    drawMitts(c, lw); drawPaths(c, lw);
     faint.forEach(p => drawPitch(c, p, lw, .35));
     // A pitch being tagged takes the bright slot; otherwise the selected (or, in Timeline/Single, live or latest) pitch.
     if(drafting) drawPitch(c, draft, lw, 1); else if(bright) drawPitch(c, bright, lw, bright.id === getSelectedId() ? 1 : .85);
   }
   // Ball paths in frame coordinates; `lw` is one CSS pixel in frame pixels.
   const HOLD_S = 0.6; // how long a path stays up after its catch while the video plays on
-  // Paths in flight are drawn for every pitch the overlay mode shows or that is being thrown now; the bright one stays.
-  function drawPaths(c, lw, bright){
+  // Paths are drawn while their pitch is being thrown (and briefly after); the selected pitch's stays.
+  function drawPaths(c, lw){
     if(!getShowPaths() || !getHasVideo()) return;
     const t = vid.currentTime, pinned = getOverlay() === 'single' && getSelectedId() != null; // Single on a selected pitch shows only it
     for(const p of getList()){
       const pts = p.path?.pts; if(!pts?.length) continue;
       const t0 = pts[0][0], t1 = pts[pts.length-1][0], inFlight = t >= t0 && t <= t1 + HOLD_S;
-      const whole = p.id === bright?.id && bright.loc; // a live pitch (no catch yet) only grows
-      if(!whole && (!inFlight || pinned && p.id !== bright?.id)) continue;
+      const whole = p.id === getSelectedId(); // only a selected pitch keeps its whole path up
+      if(!whole && (!inFlight || pinned)) continue;
       const seg = inFlight ? pathUpTo(pts, t) : pts;
       if(seg.length < 2) continue;
       const col = colorOf(p);
@@ -100,15 +100,15 @@ export function createViewer({fullCanvas: cvFull, cropCanvas: cvCrop, video: vid
     }
   }
   // Mitt paths in frame coordinates, shown by the same rule as the ball paths: while the mitt moves (and HOLD_S
-  // after the catch) for any pitch, and the bright pitch's whole path.
-  function drawMitts(c, lw, bright){
+  // after the catch) for any pitch, and the selected pitch's whole path.
+  function drawMitts(c, lw){
     if(!getShowMitt() || !getHasVideo()) return;
     const t = vid.currentTime, pinned = getOverlay() === 'single' && getSelectedId() != null;
     for(const p of getList()){
       const pts = p.mitt?.pts; if(!pts || pts.length < 2) continue;
       const t0 = pts[0][0], t1 = pts[pts.length-1][0], moving = t >= t0 && t <= t1 + HOLD_S;
-      const whole = p.id === bright?.id && bright.loc; // a live pitch (no catch yet) only grows
-      if(!whole && (!moving || pinned && p.id !== bright?.id)) continue;
+      const whole = p.id === getSelectedId(); // only a selected pitch keeps its whole path up
+      if(!whole && (!moving || pinned)) continue;
       const seg = moving ? pathUpTo(pts, t) : pts;
       if(seg.length < 2) continue;
       c.lineCap = c.lineJoin = 'round';
