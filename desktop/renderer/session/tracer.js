@@ -2,22 +2,25 @@
 // user is watching never seeks or stalls. Pitches are traced one at a time in the order they are added; each
 // trace reads about a second of video, sampled ~60 times a second, ending just after the tagged catch.
 // It also finds targets with the mitt detector (findTarget): those jobs jump the queue, because the user is
-// waiting on them to save a pitch.
+// waiting on them to save a pitch. Once the ball paths are done it traces each pitch's mitt from the target to the
+// catch with the detector (addMitt), MITT_HZ samples a second.
 import { SAMPLE_HZ, workScale, toGray, estimateShift, candidates, findFlight, fitPath, PATH_FIT } from '../balltrack.js';
-import { modelCrop, findShow } from '../glovefind.js';
+import { modelCrop, findShow, mitts } from '../glovefind.js';
+import { MITT_FIT, MAX_CANDS, mittTimes, linkMitt } from '../mitttrack.js';
 
 const LOOKBACK_S = 1.0;   // how long before the catch to look for the release (slow curveballs take ~0.7 s)
 
 // `getFps()` reads the session's fps setting at trace time. `onTraced(pitch, path)` gets the pitch as it was
 // when it was queued and its path {fit, pts: [[t, x, y]…]} in frame pixels, with no points if the ball wasn't found.
-export function createTracer({src, getFps, onTraced}){
+// `onMittTraced(pitch, mitt)` gets a mitt path {fit, from, to, pts} the same way.
+export function createTracer({src, getFps, onTraced, onMittTraced}){
   const v = document.createElement('video');
   v.muted = true; v.preload = 'auto'; v.crossOrigin = 'anonymous'; v.src = src;
   const ready = new Promise((resolve, reject) => {
     v.addEventListener('loadeddata', resolve, {once: true});
     v.addEventListener('error', () => reject(new Error('The tracer could not open the video')), {once: true});
   });
-  let queue = [], targets = [], current = null, running = false, dead = false, ctx = null, W = 0, H = 0, scale = 1;
+  let queue = [], mittQueue = [], mittFailed = new Set(), targets = [], current = null, running = false, dead = false, ctx = null, W = 0, H = 0, scale = 1;
   let mctx = null; // the model's input canvas, made on the first target job
 
   const seek = t => new Promise(resolve => { v.addEventListener('seeked', resolve, {once: true}); v.currentTime = t; });
@@ -55,15 +58,29 @@ export function createTracer({src, getFps, onTraced}){
 
   // The detector sees each sample time as a square around the zone at full resolution, resized to its input.
   const STOPPED = new Error('The tracer was stopped');
-  async function target({loc, zone, input}){
-    if(!mctx){ const cv = document.createElement('canvas'); cv.width = cv.height = input; mctx = cv.getContext('2d', {willReadFrequently: true}); }
+  function detector(zone, input){
+    if(!mctx || mctx.canvas.width !== input){ const cv = document.createElement('canvas'); cv.width = cv.height = input; mctx = cv.getContext('2d', {willReadFrequently: true}); }
     const crop = modelCrop(zone, v.videoWidth, v.videoHeight);
-    return findShow(loc.t, zone, crop, async t => {
+    return {crop, detectAt: async t => {
       if(dead) throw STOPPED;
       await seek(t);
       mctx.drawImage(v, crop.x, crop.y, crop.s, crop.s, 0, 0, input, input);
       return window.bullpen.detect(mctx.getImageData(0, 0, input, input).data, input);
-    });
+    }};
+  }
+  async function target({loc, zone, input}){
+    const {crop, detectAt} = detector(zone, input);
+    return findShow(loc.t, zone, crop, detectAt);
+  }
+  // The mitt's path for a pitch, from its target to its catch. A user's target job may run between samples.
+  async function traceMitt({p, input}){
+    const zone = p.zone, {crop, detectAt} = detector(zone, input), samples = [];
+    for(const t of mittTimes(p.glove, p.loc)){
+      await serveTargets();
+      samples.push({t, cands: mitts(await detectAt(t), crop, zone).slice(0, MAX_CANDS)});
+    }
+    const pt = m => ({x: m.x, y: m.y, t: m.t});
+    return {fit: MITT_FIT, from: pt(p.glove), to: pt(p.loc), pts: linkMitt(samples, p.glove, p.loc, zone)};
   }
   async function serveTargets(){
     while(targets.length && !dead){
@@ -82,10 +99,19 @@ export function createTracer({src, getFps, onTraced}){
         const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
         ctx = cv.getContext('2d', {willReadFrequently: true});
       }
-    }catch(e){ console.warn(e.message); queue = []; targets.forEach(j => j.resolve(null)); targets = []; running = false; return; }
-    while((queue.length || targets.length) && !dead){
+    }catch(e){ console.warn(e.message); queue = []; mittQueue = []; targets.forEach(j => j.resolve(null)); targets = []; running = false; return; }
+    while((queue.length || mittQueue.length || targets.length) && !dead){
       await serveTargets();
-      if(!queue.length || dead) break;
+      if(dead) break;
+      if(!queue.length){ // the ball paths are done: trace a mitt
+        if(!mittQueue.length) break;
+        const job = current = mittQueue.shift();
+        let mitt = null;
+        try{ mitt = await traceMitt(job); }catch(e){ if(e !== STOPPED){ console.warn('Mitt trace failed', e); mittFailed.add(job.p.id); } }
+        current = null;
+        if(mitt && !dead) try{ await onMittTraced(job.p, mitt); }catch(e){ console.warn('Saving a mitt path failed', e); }
+        continue;
+      }
       current = queue.shift();
       let path = null;
       try{ path = await trace(current); }catch(e){ console.warn('Ball trace failed', e); }
@@ -97,14 +123,20 @@ export function createTracer({src, getFps, onTraced}){
 
   return {
     add(p){ if(dead || !p.loc || queue.some(q => q.id === p.id)) return; queue.push(p); pump(); },
+    // Queue a pitch's mitt trace; `input` is the detector's crop size. A pitch already waiting is replaced.
+    addMitt(p, input){
+      if(dead || current?.p?.id === p.id || mittFailed.has(p.id)) return; // a trace that failed isn't retried for this video
+      mittQueue = mittQueue.filter(j => j.p.id !== p.id); mittQueue.push({p, input}); pump();
+    },
     // Whether a pitch is waiting or being traced now.
     pending: id => current?.id === id || queue.some(q => q.id === id),
+    mittPending: id => current?.p?.id === id || mittQueue.some(j => j.p.id === id),
     // The model's proposed target for a catch {x, y, t} with the strike zone, or null if it found no mitt.
     // `input` is the detector's crop size. Resolves null once the tracer is destroyed.
     findTarget(loc, zone, input){
       if(dead) return Promise.resolve(null);
       return new Promise(resolve => { targets.push({loc, zone, input, resolve}); pump(); });
     },
-    destroy(){ dead = true; queue = []; targets.forEach(j => j.resolve(null)); targets = []; v.removeAttribute('src'); v.load(); },
+    destroy(){ dead = true; queue = []; mittQueue = []; targets.forEach(j => j.resolve(null)); targets = []; v.removeAttribute('src'); v.load(); },
   };
 }

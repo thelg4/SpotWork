@@ -8,7 +8,7 @@ function collect(items, out = []){
 }
 const ACTIONS = ['new-athlete', 'new-session', 'relink-video', 'show-db', 'export-csv', 'undo-mark', 'delete-pitch',
   'toggle-sidebar', 'toggle-inspector', 'toggle-list', 'inspector-pitch', 'inspector-session',
-  'overlay-all', 'overlay-timeline', 'overlay-single', 'color-command', 'show-paths', 'frame-catcher', 'redraw-zone', 'analyze-session', 'delete-session', 'welcome', 'help-score'];
+  'overlay-all', 'overlay-timeline', 'overlay-single', 'color-command', 'show-paths', 'show-mitt', 'frame-catcher', 'redraw-zone', 'analyze-session', 'delete-session', 'welcome', 'help-score'];
 
 test('every clickable item sends exactly its action', () => {
   const sent = [];
@@ -38,6 +38,8 @@ test('key accelerators', () => {
   assert.equal(byAction('color-command').id, 'color-command');
   assert.equal(byAction('show-paths').type, 'checkbox');
   assert.equal(byAction('show-paths').id, 'show-paths');
+  assert.equal(byAction('show-mitt').type, 'checkbox');
+  assert.equal(byAction('show-mitt').id, 'show-mitt');
 });
 
 test('no bare single-key accelerators', () => {

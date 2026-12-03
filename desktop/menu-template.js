@@ -39,6 +39,7 @@ export function menuTemplate(send){
       { id: 'color-command', label: 'Color by Command', type: 'checkbox', checked: false, click: () => send('color-command') },
       { type: 'separator' },
       { id: 'show-paths', label: 'Show Ball Paths', type: 'checkbox', checked: true, click: () => send('show-paths') },
+      { id: 'show-mitt', label: 'Show Mitt Paths', type: 'checkbox', checked: true, click: () => send('show-mitt') },
       item('Frame Catcher  C', 'frame-catcher'),
       item('Redraw Zone  Z', 'redraw-zone'),
       { type: 'separator' },

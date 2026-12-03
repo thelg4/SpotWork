@@ -42,6 +42,9 @@ const MIGRATIONS = [
   // 'proposed' (not reviewed), 'confirmed' or 'nudged' (re-marked by hand). Null for a hand-placed target.
   // A pitch Analyze Session found also has catch: {x, y, score}, the catch it proposed.
   `ALTER TABLE pitches ADD COLUMN auto TEXT;`,
+  // The mitt's traced path from the target to the catch: {fit, from, to, pts: [[t, x, y]…]} in frame pixels, with
+  // `from` and `to` the target and catch marks it was traced between (a re-mark makes it stale).
+  `ALTER TABLE pitches ADD COLUMN mitt TEXT;`,
 ];
 
 const json = v => v == null ? null : JSON.stringify(v);
@@ -54,7 +57,7 @@ const sessionRow = r => r && {id: r.id, athleteId: r.athlete_id, recordedOn: r.r
   frameW: r.frame_w, frameH: r.frame_h, fps: r.fps, hitRadius: r.hit_radius, cameraView: r.camera_view,
   zone: parse(r.zone), crop: parse(r.crop), notes: r.notes, createdAt: r.created_at};
 const pitchRow = r => ({id: r.id, sessionId: r.session_id, n: r.n, type: r.type,
-  glove: pt(r,'glove'), manual: pt(r,'manual'), loc: pt(r,'loc'), zone: parse(r.zone), path: parse(r.path), auto: parse(r.auto)});
+  glove: pt(r,'glove'), manual: pt(r,'manual'), loc: pt(r,'loc'), zone: parse(r.zone), path: parse(r.path), auto: parse(r.auto), mitt: parse(r.mitt)});
 
 // Fields callers may patch, mapped to columns (and an encoder for JSON columns).
 const ATHLETE_FIELDS = {name:'name', throws:'throws', level:'level', notes:'notes'};
@@ -152,7 +155,11 @@ export function openDb(file){
         api.updateSession(id, {zone: box(s.zone), crop});
         const path = pa => pa && {...pa, pts: pa.pts.map(([t, x, y]) => [t, x*k, y*k])};
         const auto = a => a && {...sp(a), ...(a.catch && {catch: sp(a.catch)})};
-        for(const p of pitchesFor(id)) api.updatePitch(p.id, {...p, glove: sp(p.glove), manual: sp(p.manual), loc: sp(p.loc), zone: box(p.zone), path: path(p.path), auto: auto(p.auto)});
+        const mitt = m => m && {...path(m), from: sp(m.from), to: sp(m.to)};
+        for(const p of pitchesFor(id)){
+          api.updatePitch(p.id, {...p, glove: sp(p.glove), manual: sp(p.manual), loc: sp(p.loc), zone: box(p.zone), path: path(p.path), auto: auto(p.auto)});
+          if(p.mitt) api.setPitchMitt(p.id, mitt(p.mitt));
+        }
       }
       api.updateSession(id, {frameW: w, frameH: h});
       return api.getSession(id);
@@ -171,6 +178,11 @@ export function openDb(file){
     // Set only the ball path, so a trace finishing in the background never overwrites an edit made meanwhile.
     setPitchPath(id, path){
       db.prepare('UPDATE pitches SET path = ? WHERE id = ?').run(json(path), id);
+      const r = q.pitch.get(id); return r ? pitchRow(r) : null;
+    },
+    // Set only the mitt path, for the same reason.
+    setPitchMitt(id, mitt){
+      db.prepare('UPDATE pitches SET mitt = ? WHERE id = ?').run(json(mitt), id);
       const r = q.pitch.get(id); return r ? pitchRow(r) : null;
     },
     // Delete and renumber the rest so pitch numbers stay 1..n.

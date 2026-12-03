@@ -1,7 +1,8 @@
 // Session view: tag one bullpen video. The viewer (viewer.js) draws the full frame and the catcher crop,
 // the timeline (timeline.js) shows the pitches, and the inspector (inspector.js) holds the Pitch and Session
 // tabs, and the tracer (tracer.js) finds each pitch's ball path in the background and, in Auto, asks the mitt
-// detector for each catch's target (the user reviews those: Confirm, or Re-mark Glove). This controller owns the
+// detector for each catch's target (the user reviews those: Confirm, or Re-mark Glove), and, with the detector,
+// traces each pitch's mitt from the target to the catch. This controller owns the
 // tagging state, the pointer and key handling, the title-bar tool control and HUD, and the session's menu actions. The shell's slots (#tbCenter, #tbRight, #inspector) are the only
 // nodes queried outside `root`.
 import { PCOL } from '../colors.js';
@@ -10,13 +11,14 @@ import { setTitle, setToolbar, setInspector, togglePanel } from '../shell.js';
 import { openSheet } from '../sheets.js';
 import { replayClass, reducedMotion, settleCount } from '../motion.js';
 import { toolState, nextOverlay } from '../ui-logic.js';
-import { $, $$, db, esc, fmtDate, handLabel, toast, mediaUrl, basename, overlayPref, colorByPref, syncOverlayMenu, showPathsPref, autoPref } from '../util.js';
+import { $, $$, db, esc, fmtDate, handLabel, toast, mediaUrl, basename, overlayPref, colorByPref, syncOverlayMenu, showPathsPref, showMittPref, autoPref } from '../util.js';
 import { createViewer } from './viewer.js';
 import { renderTimeline, renderList } from './timeline.js';
 import { renderPitchTab, renderSessionTab } from './inspector.js';
 import { createTracer } from './tracer.js';
 import { createAnalyzer } from './analyzer.js';
 import { needsTrace } from '../balltrack.js';
+import { needsMitt } from '../mitttrack.js';
 
 const TOOLS = [['zone', 'Zone', 'Z'], ['auto', 'Auto', 'A'], ['target', 'Target', 'G'], ['manual', 'Manual', 'M'], ['catch', 'Catch', '']];
 
@@ -28,7 +30,7 @@ export async function sessionView(root, id, ctx){
   const settings = () => ({hand: A.throws, view: S.cameraView, hitR: S.hitRadius});
   let list = [];
   let draft = newDraft(), mode = S.zone ? 'target' : 'zone', source = 'glove', curType = 'FB';
-  let selectedId = null, editField = null, filter = 'ALL', hasVideo = false, overlay = overlayPref(), colorBy = colorByPref(), showPaths = showPathsPref(), tab = 'pitch', dead = false;
+  let selectedId = null, editField = null, filter = 'ALL', hasVideo = false, overlay = overlayPref(), colorBy = colorByPref(), showPaths = showPathsPref(), showMitt = showMittPref(), tab = 'pitch', dead = false;
   let tracer = null;
   // Auto: each click is a catch and the mitt detector proposes the target. `finding` counts catches waiting on it.
   let detector = {available: false}, autoOn = false, finding = 0;
@@ -96,13 +98,13 @@ export async function sessionView(root, id, ctx){
   const vid = q('#vid'), cvFull = q('#cvFull'), cvCrop = q('#cvCrop'), stages = q('#stages');
   const viewer = createViewer({fullCanvas: cvFull, cropCanvas: cvCrop, video: vid,
     getSession: () => S, getList: () => list, getDraft: () => ({...draft, type: curType}), getSelectedId: () => selectedId,
-    getDragZone: () => dragZone, getHasVideo: () => hasVideo, getOverlay: () => overlay, getColorBy: () => colorBy, getShowPaths: () => showPaths,
+    getDragZone: () => dragZone, getHasVideo: () => hasVideo, getOverlay: () => overlay, getColorBy: () => colorBy, getShowPaths: () => showPaths, getShowMitt: () => showMitt,
     onCropSave: crop => patchSession({crop})});
   const drawStages = () => viewer.draw(), setCrop = (c, persist) => viewer.setCrop(c, persist), frameCatcher = () => viewer.frameCatcher();
 
   /* ---------- saving ---------- */
   async function patchSession(patch){ S = await db('updateSession', S.id, patch); }
-  function refresh(){ list = scored(pitches, settings()); renderAll(); }
+  function refresh(){ list = scored(pitches, settings()); queueMitts(); renderAll(); }
   // A pitch was added, edited or deleted: rescore, redraw, and refresh the sidebar's session score.
   function pitchesChanged(){ refresh(); ctx.refreshSidebar(); }
   async function savePitch(data){
@@ -115,8 +117,22 @@ export async function sessionView(root, id, ctx){
   // A fresh tracer per loaded video; it starts on every pitch that hasn't been traced yet, or was traced by an older fit.
   function startTracer(){
     tracer?.destroy();
-    tracer = createTracer({src: mediaUrl(S.videoPath), getFps: () => S.fps, onTraced: pathTraced});
+    tracer = createTracer({src: mediaUrl(S.videoPath), getFps: () => S.fps, onTraced: pathTraced, onMittTraced: mittTraced});
     pitches.filter(p => needsTrace(p.path)).forEach(p => tracer.add(p));
+    queueMitts();
+  }
+  // Every pitch whose mitt path is missing or stale goes to the tracer, once the detector is known to be there.
+  function queueMitts(){
+    if(!tracer || !detector.available) return;
+    pitches.filter(p => needsMitt(p) && !tracer.mittPending(p.id)).forEach(p => tracer.addMitt(p, detector.input));
+  }
+  // Keep the mitt path only if the pitch still has the target and catch it was traced between.
+  async function mittTraced(p, mitt){
+    const cur = pitches.find(x => x.id === p.id);
+    if(!cur) return;
+    if(needsMitt({...cur, mitt})){ queueMitts(); return; } // re-marked while it was traced: trace it again
+    const saved = await db('setPitchMitt', p.id, mitt); if(dead || !saved) return;
+    pitches = pitches.map(x => x.id === saved.id ? {...x, mitt: saved.mitt} : x); refresh();
   }
   // Keep the path only if the catch it was traced to is still the pitch's catch; a re-mark queued a new trace.
   async function pathTraced(p, path){
@@ -441,8 +457,10 @@ export async function sessionView(root, id, ctx){
   /* ---------- inspector ---------- */
   // What the Pitch tab says about a pitch's ball path.
   const pathState = p => p.path ? (p.path.pts.length ? 'Traced' : 'Not found') : hasVideo ? 'Tracing…' : '–';
+  const mittState = p => !needsMitt(p) ? (p.mitt ? (p.mitt.pts.length > 2 ? 'Traced' : 'Not found') : '–')
+    : !detector.available ? 'Needs the mitt model' : hasVideo ? 'Tracing…' : '–';
   function renderInspector(sel){
-    renderPitchTab(iq('#inspPitch'), {list, selected: sel, draft, curType, source, hasVideo, pathState,
+    renderPitchTab(iq('#inspPitch'), {list, selected: sel, draft, curType, source, hasVideo, pathState, mittState,
       onType: setType, onPreset: manualPreset, onAction: pitchAction});
     if(tab === 'session') renderSessionPane(); // a hidden Session tab skips the chart redraws; setTab renders it on show
   }
@@ -528,6 +546,7 @@ export async function sessionView(root, id, ctx){
     'overlay-single': () => setOverlay('single'),
     'color-command': () => setColorBy(colorBy === 'command' ? 'type' : 'command'),
     'show-paths': () => { showPaths = showPathsPref(!showPaths); window.bullpen.menuState('show-paths', showPaths); drawStages(); },
+    'show-mitt': () => { showMitt = showMittPref(!showMitt); window.bullpen.menuState('show-mitt', showMitt); drawStages(); },
     'frame-catcher': () => frameCatcher(),
     'redraw-zone': redrawZone,
     'analyze-session': analyze,
@@ -565,7 +584,7 @@ export async function sessionView(root, id, ctx){
     if(dead) return;
     detector = info; autoOn = info.available && autoPref();
     if(autoOn && mode === 'target' && !draft.glove && !draft.loc && !selectedId) mode = 'auto';
-    renderAll();
+    queueMitts(); renderAll();
   }).catch(e => console.warn('Detector unavailable', e));
   setView(view);
   loadVideo(); refresh();
@@ -577,6 +596,6 @@ export async function sessionView(root, id, ctx){
     const crop = viewer.flush(); if(crop && hasVideo) db('updateSession', S.id, {crop});
     vid.pause(); vid.removeAttribute('src'); vid.load();
   }
-  syncOverlayMenu(); window.bullpen.menuState('show-paths', showPaths);
+  syncOverlayMenu(); window.bullpen.menuState('show-paths', showPaths); window.bullpen.menuState('show-mitt', showMitt);
   return {cleanup, onMenu: a => { if(!MENU[a]) return false; MENU[a](); return true; }};
 }

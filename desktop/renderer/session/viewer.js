@@ -4,6 +4,8 @@
 // Which pitches are drawn follows the overlay mode (ui-logic.js `overlayPitches`): All, Timeline (only those
 // caught by the playhead, so they build up as the video plays) or Single. Marks and paths are colored by pitch
 // type, or by command (the score's tone) when `getColorBy()` is 'command'.
+// The mitt's traced path (from the target to the catch) is drawn the same way under it, as a dashed white line
+// with a ring on the mitt while it moves, so the two never read as one.
 // A pitch's traced ball path grows as its flight plays and stays up briefly after the catch; the bright
 // pitch's whole path is always shown.
 import { clamp } from '../scoring.js';
@@ -15,7 +17,7 @@ import { toast } from '../util.js';
 // The getters read the controller's current state, so the viewer never holds a stale copy of it.
 // `onCropSave(crop)` persists the crop after a settled change.
 export function createViewer({fullCanvas: cvFull, cropCanvas: cvCrop, video: vid, getSession, getList, getDraft, getSelectedId,
-                              getDragZone, getHasVideo, getOverlay, getColorBy, getShowPaths, onCropSave}){
+                              getDragZone, getHasVideo, getOverlay, getColorBy, getShowPaths, getShowMitt, onCropSave}){
   let crop = getSession().crop;            // {cx, cy, w} in frame pixels; height follows the crop pane's shape
   let cropSaveT = 0;
   const fw = () => vid.videoWidth || getSession().frameW || 1920, fh = () => vid.videoHeight || getSession().frameH || 1080;
@@ -71,7 +73,7 @@ export function createViewer({fullCanvas: cvFull, cropCanvas: cvCrop, video: vid
       c.fillStyle = 'rgba(255,255,255,.75)'; c.font = `${12*lw}px ui-monospace, monospace`; c.fillText('17" plate width', z.x, z.y-6*lw);
     }
     const {faint, bright} = shown(), draft = getDraft(), drafting = !getSelectedId() && (draft.glove || draft.manual || draft.loc);
-    drawPaths(c, lw, bright);
+    drawMitts(c, lw, bright); drawPaths(c, lw, bright);
     faint.forEach(p => drawPitch(c, p, lw, .35));
     // A pitch being tagged takes the bright slot; otherwise the selected (or, in Timeline/Single, latest) pitch.
     if(drafting) drawPitch(c, draft, lw, 1); else if(bright) drawPitch(c, bright, lw, bright.id === getSelectedId() ? 1 : .85);
@@ -85,7 +87,7 @@ export function createViewer({fullCanvas: cvFull, cropCanvas: cvCrop, video: vid
     for(const p of getList()){
       const pts = p.path?.pts; if(!pts?.length) continue;
       const t0 = pts[0][0], t1 = pts[pts.length-1][0], inFlight = t >= t0 && t <= t1 + HOLD_S;
-      if(p !== bright && (!inFlight || pinned)) continue;
+      if(p.id !== bright?.id && (!inFlight || pinned)) continue;
       const seg = inFlight ? pathUpTo(pts, t) : pts;
       if(seg.length < 2) continue;
       const col = colorOf(p);
@@ -94,6 +96,27 @@ export function createViewer({fullCanvas: cvFull, cropCanvas: cvCrop, video: vid
       c.globalAlpha = .35; c.strokeStyle = col; c.lineWidth = 9*lw; c.stroke();
       c.globalAlpha = 1; c.lineWidth = 3*lw; c.stroke();
       if(inFlight && t < t1){ const [, x, y] = seg[seg.length-1]; c.fillStyle = '#fff'; c.beginPath(); c.arc(x, y, 3.5*lw, 0, 7); c.fill(); } // the ball, while in flight
+    }
+  }
+  // Mitt paths in frame coordinates, shown by the same rule as the ball paths: while the mitt moves (and HOLD_S
+  // after the catch) for any pitch, and the bright pitch's whole path.
+  function drawMitts(c, lw, bright){
+    if(!getShowMitt() || !getHasVideo()) return;
+    const t = vid.currentTime, pinned = getOverlay() === 'single' && getSelectedId() != null;
+    for(const p of getList()){
+      const pts = p.mitt?.pts; if(!pts || pts.length < 2) continue;
+      const t0 = pts[0][0], t1 = pts[pts.length-1][0], moving = t >= t0 && t <= t1 + HOLD_S;
+      if(p.id !== bright?.id && (!moving || pinned)) continue;
+      const seg = moving ? pathUpTo(pts, t) : pts;
+      if(seg.length < 2) continue;
+      c.lineCap = c.lineJoin = 'round';
+      c.beginPath(); c.moveTo(seg[0][1], seg[0][2]); for(const [, x, y] of seg) c.lineTo(x, y);
+      c.strokeStyle = 'rgba(0,0,0,.45)'; c.lineWidth = 5*lw; c.stroke();
+      c.strokeStyle = 'rgba(255,255,255,.92)'; c.lineWidth = 2*lw; c.setLineDash([5*lw, 4*lw]); c.stroke(); c.setLineDash([]);
+      if(moving && t < t1){ // the mitt, while it moves
+        const [, x, y] = seg[seg.length-1], r = (p.zone || getSession().zone || {w: 170}).w/17*1.45*2.2;
+        c.strokeStyle = '#fff'; c.lineWidth = 2*lw; c.beginPath(); c.arc(x, y, r, 0, 7); c.stroke();
+      }
     }
   }
   function drawPitch(c, p, lw, alpha){

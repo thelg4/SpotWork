@@ -39,6 +39,15 @@ export function showPathsPref(v){
   }catch{ return v ?? true; }
 }
 
+// Show Mitt Paths: kept the same way, default on.
+const SHOW_MITT = 'bullpen.showMitt';
+export function showMittPref(v){
+  try{
+    if(v !== undefined) localStorage.setItem(SHOW_MITT, v ? '1' : '0');
+    return localStorage.getItem(SHOW_MITT) !== '0';
+  }catch{ return v ?? true; }
+}
+
 // Auto (the model finds the glove): kept the same way, default off until the user picks it.
 const AUTO = 'bullpen.auto';
 export function autoPref(v){

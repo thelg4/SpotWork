@@ -78,6 +78,20 @@ test('a pitch keeps its ball path until an update replaces or clears it', () => 
   assert.equal(db.setPitchPath(9999, path), null); // the pitch was deleted while it was being traced
 });
 
+test('a mitt path is set on its own, survives other updates, and scales with the session', () => {
+  const db = openDb(':memory:');
+  const s = db.createSession({athleteId: db.createAthlete({name: 'A'}).id});
+  db.updateSession(s.id, {frameW: 1080, frameH: 1920});
+  const p = db.addPitch(s.id, pitch(200));
+  assert.equal(p.mitt, null);
+  const mitt = {fit: 1, from: {x: 100, y: 200, t: 1}, to: {x: 110, y: 210, t: 2}, pts: [[1, 100, 200], [1.5, 105, 230], [2, 110, 210]]};
+  assert.deepEqual(db.setPitchMitt(p.id, mitt).mitt, mitt);
+  assert.deepEqual(db.updatePitch(p.id, {...db.getSession(s.id).pitches[0], type: 'SL'}).mitt, mitt);
+  const {pitches} = db.rescaleSession(s.id, 2160, 3840);
+  assert.deepEqual(pitches[0].mitt, {fit: 1, from: {x: 200, y: 400, t: 1}, to: {x: 220, y: 420, t: 2}, pts: [[1, 200, 400], [1.5, 210, 460], [2, 220, 420]]});
+  assert.equal(db.setPitchMitt(9999, mitt), null);
+});
+
 test('a model-proposed target round-trips, updates and scales with the session', () => {
   const db = openDb(':memory:');
   const s = db.createSession({athleteId: db.createAthlete({name: 'A'}).id});
