@@ -200,3 +200,26 @@ test('command colors follow the score tones: green 70+, orange 50-69, red under 
   assert.equal(commandColor(0), '#ff453a');
   for(const s of [0, 60, 90]) assert.match(commandInk(s), /^#(000|fff)$/);
 });
+
+// A pitch is live from the moment the catcher shows the glove until the catch: in Timeline and Single it is the
+// pitch in question, drawn with its target but without its catch yet.
+const G = (id, g, t) => ({id, glove: {x: 0, y: 0, t: g}, loc: {x: 0, y: 0, t}});
+const LG = [G(1, 1, 2), G(2, 4, 5), G(3, 8, 9)];
+
+test('Timeline and Single switch to the next pitch once its target is shown, holding back its catch', () => {
+  for(const mode of ['timeline', 'single']){
+    const o = overlayPitches(LG, {mode, t: 4.5, selectedId: null});
+    assert.equal(o.bright.id, 2, mode);
+    assert.equal(o.bright.loc, null, `${mode}: the catch is not drawn before it happens`);
+    assert.ok(o.bright.glove, mode);
+    assert.deepEqual(o.faint.map(p => p.id), mode === 'timeline' ? [1] : [], mode);
+  }
+});
+
+test('a selected pitch stays the pitch in question while another is live', () => {
+  assert.equal(overlayPitches(LG, {mode: 'single', t: 4.5, selectedId: 1}).bright.loc.t, 2);
+});
+
+test('All is not affected by a live pitch', () => {
+  assert.equal(overlayPitches(LG, {mode: 'all', t: 4.5, selectedId: null}).bright, null);
+});
