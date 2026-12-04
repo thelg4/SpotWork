@@ -1,5 +1,5 @@
 // The welcome sheet: opens at launch the first time a version runs (or every launch, if asked for) and from
-// Help > Welcome to Bullpen Command. It names the version and walks through the three steps of a first session.
+// Help > Welcome to Spotwork. It names the version and walks through the three steps of a first session.
 import { openSheet } from './sheets.js';
 import { welcomeDue } from './ui-logic.js';
 import { esc } from './util.js';
@@ -19,11 +19,11 @@ export async function showWelcome({hasAthletes, newAthlete}, version){
   version ??= await window.bullpen.appVersion();
   const pref = load();
   save({...pref, seen: version});
-  const shown = openSheet({title: 'Welcome to Bullpen Command', className: 'welcome-sheet',
+  const shown = openSheet({title: 'Welcome to Spotwork', className: 'welcome-sheet',
     confirmLabel: hasAthletes ? 'Get Started' : 'Add Your First Athlete', cancelLabel: hasAthletes ? '' : 'Not Now', body: `
     <div class="welcome" tabindex="-1" autofocus>
       <img src="img/icon.png" alt="" width="96" height="96">
-      <div class="wname">Bullpen Command</div>
+      <div class="wname">Spotwork</div>
       <div class="wver">Version ${esc(version)} <span class="wpill">Pre-alpha</span></div>
       <p>See how close each pitch lands to where the catcher set up, and track every athlete's command over time.</p>
     </div>
@@ -32,7 +32,7 @@ export async function showWelcome({hasAthletes, newAthlete}, version){
       <li><b>Start a session from a bullpen video</b><span>File › New Session <kbd>⌘⇧N</kbd>. Film from behind the pitcher, on a tripod.</span></li>
       <li><b>Tag each pitch</b><span>Draw the zone once, then click where the catcher shows the glove before the pitch (Target) and where the ball is caught (Catch).</span></li>
     </ol>
-    <label class="wcheck"><input type="checkbox" name="always"${pref.always ? ' checked' : ''}> Show this when Bullpen Command opens</label>`});
+    <label class="wcheck"><input type="checkbox" name="always"${pref.always ? ' checked' : ''}> Show this when Spotwork opens</label>`});
   const box = document.querySelector('#sheetHost [name=always]');
   box.onchange = () => save({...load(), always: box.checked});
   if(await shown && !hasAthletes) newAthlete();

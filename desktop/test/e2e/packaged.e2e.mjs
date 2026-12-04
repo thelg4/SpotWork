@@ -12,7 +12,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP = path.resolve(HERE, '../..');
 const OUT = path.join(HERE, '.out');
 const DB = path.join(OUT, 'packaged.db'), VIDEO = path.join(OUT, 'test_hevc.mov');
-const BIN = path.join(APP, 'dist/mac-arm64/Bullpen Command.app/Contents/MacOS/Bullpen Command');
+const BIN = path.join(APP, 'dist/mac-arm64/Spotwork.app/Contents/MacOS/Spotwork');
 const electronBin = createRequire(path.join(APP, 'package.json'))('electron');
 const VERSION = JSON.parse(fs.readFileSync(path.join(APP, 'package.json'), 'utf8')).version;
 

@@ -1,6 +1,6 @@
 {
-  "name": "bullpen-command",
-  "productName": "Bullpen Command",
+  "name": "spotwork",
+  "productName": "Spotwork",
   "version": "0.4.0",
   "description": "Measure pitch command from bullpen video and track athletes over time.",
   "author": "thelg4",
@@ -18,8 +18,8 @@
     "test:packaged": "node test/e2e/packaged.e2e.mjs"
   },
   "build": {
-    "appId": "com.thelg4.bullpencommand",
-    "productName": "Bullpen Command",
+    "appId": "com.thelg4.spotwork",
+    "productName": "Spotwork",
     "files": [
       "main.js",
       "db.js",
@@ -68,7 +68,7 @@
       "owner": "thelg4",
       "repo": "pitch-tracker"
     },
-    "artifactName": "Bullpen-Command-${version}-${arch}.${ext}"
+    "artifactName": "Spotwork-${version}-${arch}.${ext}"
   },
   "dependencies": {
     "better-sqlite3": "^13.0.3",

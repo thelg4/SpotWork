@@ -12,6 +12,18 @@ const VIDEO_EXT = ['mov', 'mp4', 'm4v'];
 let db, detector;
 // Tests run in their own profile (window prefs, welcome state) so they never share or lock the real one.
 if(process.env.BULLPEN_USER_DATA) app.setPath('userData', process.env.BULLPEN_USER_DATA);
+else carryOverOldData();
+
+// The app was called Bullpen Command before 0.5.0, and its data (bullpen.db, window state, preferences) lives in a
+// folder named after the app. On the first launch as Spotwork, copy that folder across. It is copied, not moved, so
+// the old folder stays as a backup and an older build still opens.
+function carryOverOldData(){
+  const now = app.getPath('userData'), old = path.join(path.dirname(now), 'Bullpen Command');
+  if(fs.existsSync(path.join(now, 'bullpen.db')) || !fs.existsSync(path.join(old, 'bullpen.db'))) return;
+  try {
+    fs.cpSync(old, now, { recursive: true, filter: src => !/^Singleton/.test(path.basename(src)) });
+  } catch(e){ console.error('Could not copy the Bullpen Command data folder:', e); }
+}
 const picked = new Set(); // videos chosen this run that aren't attached to a session yet
 
 // media://video/<encoded absolute path> streams a local video with byte-range support so seeking works.
@@ -35,7 +47,7 @@ function serveVideo(req){
 function createWindow(){
   const win = new BrowserWindow({
     width: 1440, height: 960, minWidth: 1000, minHeight: 700,
-    title: 'Bullpen Command', backgroundColor: '#1c1c1e', titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    title: 'Spotwork', backgroundColor: '#1c1c1e', titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     show: false, // shown once the first frame is painted, so launch never flashes an empty window
     webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true },
   });

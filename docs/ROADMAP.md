@@ -1,6 +1,6 @@
 # Roadmap
 
-Where Bullpen Command Tracker is today, where it's going, and the decisions behind the plan.
+Where Spotwork (formerly Bullpen Command Tracker) is today, where it's going, and the decisions behind the plan.
 It's written for the project owner, for pitching coaches who'll use it, and for developers who'll join later.
 
 ## The idea in one paragraph

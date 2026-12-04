@@ -7,7 +7,7 @@ let animT = 0;
 
 export function setTitle(title, subtitle = ''){
   document.getElementById('tbTitle').innerHTML = `<div class="t">${esc(title)}</div>${subtitle ? `<div class="s">${esc(subtitle)}</div>` : ''}`;
-  document.title = title ? `${title} – Bullpen Command` : 'Bullpen Command';
+  document.title = title ? `${title} – Spotwork` : 'Spotwork';
 }
 
 export function setToolbar({center = '', right = ''} = {}){

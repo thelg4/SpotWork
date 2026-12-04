@@ -67,7 +67,7 @@ async function route(){
   setToolbar(); setInspector('');
   if(session) setTitle(`${fmtDate(session.recordedOn)} Bullpen`, `${athlete.name} · ${handLabel(athlete.throws)} · ${session.fps} fps`);
   else if(athlete) setTitle(athlete.name, [handLabel(athlete.throws), athlete.level, `${athlete.sessions.length} session${athlete.sessions.length === 1 ? '' : 's'}`].filter(Boolean).join(' · '));
-  else setTitle(view ? 'Not found' : 'Bullpen Command');
+  else setTitle(view ? 'Not found' : 'Spotwork');
 
   const center = $('#center'), page = document.createElement('div'), key = location.hash || '#/';
   page.className = view ? 'page wrap' : 'page';

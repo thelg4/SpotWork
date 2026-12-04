@@ -48,5 +48,5 @@ test('no bare single-key accelerators', () => {
 
 test('spec labels are pinned', () => {
   const labels = collect(menuTemplate(() => {})).map(i => i.label);
-  for(const l of ['Show Database File', 'Export CSV', 'Timeline/List', 'Delete Session…', 'Welcome to Bullpen Command', 'How the Score Works']) assert.ok(labels.includes(l), l);
+  for(const l of ['Show Database File', 'Export CSV', 'Timeline/List', 'Delete Session…', 'Welcome to Spotwork', 'How the Score Works']) assert.ok(labels.includes(l), l);
 });
